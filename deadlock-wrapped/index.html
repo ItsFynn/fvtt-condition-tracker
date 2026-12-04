@@ -1,0 +1,1008 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deadlock Wrapped</title>
+<meta name="description" content="Your year in Deadlock: lane denies, streaks, the hero who farmed you, and the ult that ruined your evening.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Limelight&display=swap" rel="stylesheet">
+<style>
+:root {
+  --ink: #0d0a08;
+  --ink-2: #19120d;
+  --paper: #f0e6d2;
+  --muted: #a89a83;
+  --amber: #f0a93b;
+  --red: #dc4a32;
+  --teal: #58b5a6;
+  --line: rgba(240, 230, 210, .16);
+  --display: "Limelight", "Rockwell", Georgia, serif;
+  --text: "Barlow Condensed", "Arial Narrow", "Helvetica Neue", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--text);
+  font-size: 20px;
+  line-height: 1.3;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--amber); outline-offset: 3px; }
+
+/* ---------- shared backdrop ---------- */
+.screen {
+  position: fixed; inset: 0;
+  overflow-y: auto;
+  background:
+    radial-gradient(120% 70% at 50% 110%, rgba(240, 169, 59, .16), transparent 60%),
+    var(--ink);
+}
+.rays {
+  position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+}
+.rays::before {
+  content: ""; position: absolute; left: 50%; bottom: -60vmax;
+  width: 200vmax; height: 200vmax; transform: translateX(-50%);
+  background: repeating-conic-gradient(from 0deg at 50% 50%,
+    var(--accent, var(--amber)) 0deg 2.2deg, transparent 2.2deg 9deg);
+  opacity: .09;
+  -webkit-mask-image: radial-gradient(closest-side, #000 20%, transparent 72%);
+          mask-image: radial-gradient(closest-side, #000 20%, transparent 72%);
+}
+.kicker {
+  font-weight: 600; font-size: .8em; letter-spacing: .22em; text-transform: uppercase;
+  color: var(--accent, var(--amber));
+}
+.rule {
+  display: flex; align-items: center; gap: 12px; color: var(--accent, var(--amber));
+  margin: 18px 0;
+}
+.rule::before, .rule::after { content: ""; flex: 1; height: 1px; background: currentColor; opacity: .45; }
+.rule i { width: 8px; height: 8px; transform: rotate(45deg); border: 1px solid currentColor; }
+
+/* ---------- start screen ---------- */
+#start .wrap {
+  position: relative; min-height: 100%;
+  max-width: 560px; margin: 0 auto; padding: 9vh 24px 40px;
+  display: flex; flex-direction: column;
+}
+.brand { text-align: center; }
+.brand h1 {
+  font-family: var(--display); font-weight: 400; margin: 10px 0 0;
+  font-size: clamp(3rem, 15vw, 5.4rem); line-height: .92; letter-spacing: .01em;
+}
+.brand h1 span { display: block; color: var(--amber); }
+.brand p { color: var(--muted); margin: 18px auto 0; max-width: 24em; }
+form#lookup { margin-top: 34px; display: grid; gap: 12px; }
+.field { display: grid; grid-template-columns: 1fr 96px; gap: 10px; }
+input[type=text], select {
+  background: rgba(240, 230, 210, .06); border: 1px solid var(--line); border-radius: 2px;
+  padding: 14px 14px; width: 100%; min-width: 0;
+}
+input[type=text]::placeholder { color: #7d705e; }
+select { appearance: none; text-align: center; }
+select option { color: #111; }
+.btn {
+  background: var(--amber); color: #1a1208; border: 0; border-radius: 2px;
+  padding: 14px 18px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn.ghost { background: transparent; color: var(--paper); border: 1px solid var(--line); }
+.btn.ghost:hover { border-color: var(--paper); }
+.hint { color: var(--muted); font-size: .82em; }
+#msg { min-height: 1.4em; margin-top: 14px; color: var(--red); }
+#results { list-style: none; padding: 0; margin: 6px 0 0; display: grid; gap: 8px; }
+#results button {
+  width: 100%; display: grid; grid-template-columns: 44px 1fr auto; align-items: center; gap: 12px;
+  text-align: left; background: rgba(240, 230, 210, .05); border: 1px solid var(--line);
+  border-radius: 2px; padding: 8px 12px 8px 8px;
+}
+#results button:hover { border-color: var(--amber); }
+#results img, .ava {
+  width: 44px; height: 44px; border-radius: 2px; object-fit: cover; background: var(--ink-2);
+}
+#results .nm { font-weight: 600; font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results .sub { color: var(--muted); font-size: .8em; }
+.foot { margin-top: auto; padding-top: 40px; text-align: center; color: #7d705e; font-size: .74em; }
+.foot a { color: inherit; }
+
+/* ---------- loading ---------- */
+#loading .wrap {
+  position: relative; min-height: 100%; max-width: 560px; margin: 0 auto; padding: 24px;
+  display: flex; flex-direction: column; justify-content: center; text-align: center;
+}
+#loading h2 { font-family: var(--display); font-weight: 400; font-size: 2.4rem; margin: 10px 0 26px; }
+.bar { height: 3px; background: var(--line); overflow: hidden; }
+.bar i { display: block; height: 100%; width: 0; background: var(--amber); transition: width .3s ease; }
+#stage { margin-top: 16px; color: var(--muted); min-height: 1.4em; }
+
+/* ---------- story ---------- */
+#story { scroll-snap-type: y mandatory; scroll-behavior: smooth; background: var(--ink); }
+.ticks {
+  position: fixed; z-index: 5; top: 10px; left: 50%; transform: translateX(-50%);
+  width: min(560px, 100% - 24px); display: flex; gap: 4px;
+}
+.ticks i { flex: 1; height: 3px; background: rgba(240, 230, 210, .2); }
+.ticks i.on { background: var(--paper); }
+.card {
+  position: relative; min-height: 100vh; min-height: 100svh;
+  scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; overflow: hidden;
+  background:
+    radial-gradient(110% 60% at 50% 108%, color-mix(in srgb, var(--accent, var(--amber)) 22%, transparent), transparent 62%),
+    var(--ink);
+}
+.card .in {
+  position: relative; width: 100%; max-width: 560px; margin: 0 auto;
+  padding: 56px 28px 64px; display: flex; flex-direction: column; justify-content: center;
+}
+.card h2 {
+  font-family: var(--text); font-weight: 500; font-size: clamp(1.5rem, 6.4vw, 2rem);
+  line-height: 1.12; margin: 10px 0 0; text-wrap: balance;
+}
+.big {
+  font-family: var(--display); color: var(--accent, var(--amber));
+  font-size: clamp(4.6rem, 25vw, 9.5rem); line-height: .95; margin: 14px 0 6px;
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+}
+.big.word { font-size: clamp(3rem, 15vw, 5.6rem); line-height: 1.02; overflow-wrap: normal; }
+.card p { margin: 10px 0 0; color: var(--paper); font-size: 1.15em; max-width: 24em; }
+.card p.dim { color: var(--muted); font-size: 1em; }
+.card b, .sumlist b { color: var(--accent, var(--amber)); font-weight: 700; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 18px; }
+.duo .big { font-size: clamp(4.2rem, 22vw, 8rem); margin: 6px 0 0; }
+.duo .lose { --accent: var(--red); }
+.duo .lbl { font-weight: 600; letter-spacing: .18em; text-transform: uppercase; font-size: .78em; color: var(--muted); }
+.portrait {
+  align-self: flex-start; width: min(46%, 210px); aspect-ratio: 3 / 4; object-fit: cover; object-position: top;
+  border: 1px solid var(--accent, var(--amber)); padding: 5px; background: var(--ink-2);
+  transform: rotate(-3deg); margin-bottom: 22px; box-shadow: 0 18px 50px rgba(0, 0, 0, .6);
+}
+.icon {
+  align-self: flex-start; width: 112px; height: 112px; padding: 20px; margin-bottom: 20px;
+  border-radius: 50%; border: 1px solid var(--accent, var(--amber));
+  background: color-mix(in srgb, var(--accent, var(--amber)) 18%, var(--ink));
+}
+.ava.lg { width: 112px; height: 112px; border: 1px solid var(--accent, var(--amber)); padding: 5px; margin-bottom: 20px; align-self: flex-start; }
+.runners { list-style: none; padding: 0; margin: 20px 0 0; display: grid; gap: 8px; max-width: 22em; }
+.runners li {
+  display: grid; grid-template-columns: 2ch 1fr auto; gap: 10px; align-items: baseline;
+  border-bottom: 1px solid var(--line); padding-bottom: 6px;
+}
+.runners .n { color: var(--muted); }
+.runners .v { color: var(--muted); font-variant-numeric: tabular-nums; }
+.next {
+  position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+  background: none; border: 0; color: var(--muted); font-size: .76em; letter-spacing: .22em; text-transform: uppercase;
+  padding: 10px 16px;
+}
+.cover .in { text-align: center; align-items: center; }
+.cover .ava.lg { align-self: center; }
+.cover h1 {
+  font-family: var(--display); font-weight: 400; margin: 6px 0 0;
+  font-size: clamp(3rem, 15vw, 5.4rem); line-height: .92;
+}
+.cover h1 span { display: block; color: var(--amber); }
+.cover .who { font-size: 1.5em; font-weight: 600; margin-top: 4px; overflow-wrap: anywhere; }
+.sumlist { list-style: none; padding: 0; margin: 14px 0 0; display: grid; gap: 9px; font-size: 1.12em; }
+.sumlist li { text-wrap: pretty; }
+.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px; }
+.actions .btn { flex: 1 1 auto; padding: 12px 14px; font-size: .86em; }
+.note { color: #7d705e; font-size: .74em; margin-top: 18px; }
+.note a { color: inherit; }
+
+.card .in > * { opacity: 0; transform: translateY(14px); transition: opacity .5s ease, transform .5s ease; }
+.card.seen .in > * { opacity: 1; transform: none; }
+.card.seen .in > :nth-child(2) { transition-delay: .08s; }
+.card.seen .in > :nth-child(3) { transition-delay: .16s; }
+.card.seen .in > :nth-child(4) { transition-delay: .24s; }
+.card.seen .in > :nth-child(n+5) { transition-delay: .32s; }
+@media (min-width: 900px) and (min-height: 760px) { body { font-size: 22px; } }
+@media (max-height: 640px) {
+  .card .in { padding: 40px 24px 56px; }
+  .portrait { width: min(30%, 120px); margin-bottom: 14px; }
+  .icon, .ava.lg { width: 76px; height: 76px; margin-bottom: 14px; }
+  .icon { padding: 14px; }
+  .big { font-size: clamp(3.6rem, 20vw, 6rem); }
+  .runners { margin-top: 12px; gap: 5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #story { scroll-behavior: auto; }
+  .card .in > * { opacity: 1; transform: none; transition: none; }
+}
+</style>
+</head>
+<body>
+
+<section id="start" class="screen">
+  <div class="rays"></div>
+  <div class="wrap">
+    <div class="brand">
+      <div class="kicker">Your year in the lanes</div>
+      <h1>Deadlock <span>Wrapped</span></h1>
+      <p>How often you got denied, who farmed you, and which ult ruined the most evenings.</p>
+    </div>
+    <form id="lookup" autocomplete="off">
+      <div class="field">
+        <input id="q" type="text" aria-label="Steam name, profile link or ID" placeholder="Steam name, profile link or ID" required>
+        <select id="year" aria-label="Year"></select>
+      </div>
+      <button class="btn" type="submit">Unwrap</button>
+      <div class="hint">Works with a Steam display name, a steamcommunity.com profile link, a SteamID64 or a Deadlock account ID.</div>
+    </form>
+    <div id="msg" role="status" aria-live="polite"></div>
+    <ul id="results"></ul>
+    <div class="foot">Fan project, not affiliated with Valve. Match data from <a href="https://deadlock-api.com" target="_blank" rel="noopener">deadlock-api.com</a>.</div>
+  </div>
+</section>
+
+<section id="loading" class="screen" hidden>
+  <div class="rays"></div>
+  <div class="wrap">
+    <div class="kicker">Pulling match records</div>
+    <h2 id="loadname">One moment</h2>
+    <div class="bar"><i id="barfill"></i></div>
+    <div id="stage" role="status" aria-live="polite"></div>
+  </div>
+</section>
+
+<main id="story" class="screen" hidden></main>
+
+<script>
+'use strict';
+
+const API = 'https://api.deadlock-api.com/v1';
+const ID64_BASE = 76561197960265728n;
+const NORMAL_GAME_MODE = 1;          // match-history: 1 = normal 6v6, 4 = street brawl
+const COUNTED_MATCH_MODES = [1, 4];  // match-history: 1 = unranked, 4 = ranked
+const LOBBY_CHUNK = 40;
+const LOBBY_PARALLEL = 3;
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const fmt = n => Math.round(n).toLocaleString('en-US');
+const pct = (a, b) => (b ? Math.round((a / b) * 100) : 0);
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid === null || kid === undefined || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+/* ---------------- API ---------------- */
+
+class ApiError extends Error {
+  constructor(status) { super('API request failed (' + status + ')'); this.status = status; }
+}
+
+async function api(path, params = {}, opts = {}) {
+  const url = new URL(API + path);
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null || v === undefined) continue;
+    url.searchParams.set(k, Array.isArray(v) ? v.join(',') : v);
+  }
+  for (let attempt = 0; ; attempt++) {
+    let res;
+    try {
+      res = await fetch(url);
+    } catch (err) {
+      if (attempt >= 2) throw new ApiError('network');
+      await sleep(700 * (attempt + 1));
+      continue;
+    }
+    if (res.status === 429) {
+      // match-history still answers with its stored rows when the live refresh is rate limited
+      if (opts.bodyOn429) { try { return await res.json(); } catch (err) { /* fall through to retry */ } }
+      if (attempt < 4) {
+        const wait = Math.min(Number(res.headers.get('retry-after')) || 2, 20);
+        await sleep(wait * 1000);
+        continue;
+      }
+    }
+    if (res.status === 404 && opts.emptyOn404) return [];
+    if (res.status >= 500 && attempt < 2) { await sleep(900 * (attempt + 1)); continue; }
+    if (!res.ok) throw new ApiError(res.status);
+    return res.json();
+  }
+}
+
+let assetsPromise;
+function loadAssets() {
+  assetsPromise ??= Promise.all([
+    api('/assets/heroes'),
+    api('/assets/items/by-type/ability'),
+  ]).then(([heroes, abilities]) => ({
+    heroes: new Map(heroes.map(x => [x.id, x])),
+    abilities: new Map(abilities.map(x => [x.class_name, x])),
+  })).catch(err => { assetsPromise = undefined; throw err; });
+  return assetsPromise;
+}
+
+/** Turns what the person typed into an account id, or a name to search for. */
+function parseInput(raw) {
+  const text = raw.trim();
+  const profile = text.match(/steamcommunity\.com\/profiles\/(\d{17})/i);
+  const id64 = profile ? profile[1] : (/^\d{17}$/.test(text) ? text : null);
+  if (id64) return { accountId: Number(BigInt(id64) - ID64_BASE) };
+  if (/^\d{1,10}$/.test(text)) return { accountId: Number(text) };
+  const bracket = text.match(/^\[?U:1:(\d+)\]?$/i);
+  if (bracket) return { accountId: Number(bracket[1]) };
+  const vanity = text.match(/steamcommunity\.com\/id\/([^/?#]+)/i);
+  return { query: vanity ? decodeURIComponent(vanity[1]) : text };
+}
+
+async function searchPlayers(query) {
+  const base = { search_query: query, limit: 8 };
+  let found = await api('/players/steam-search', base, { emptyOn404: true });
+  if (!found.length) {
+    found = await api('/players/steam-search', { ...base, min_matches_played_last_30d: 0 }, { emptyOn404: true });
+  }
+  return found;
+}
+
+async function fetchProfiles(ids) {
+  if (!ids.length) return new Map();
+  try {
+    const rows = await api('/players/steam', { account_ids: ids }, { emptyOn404: true });
+    return new Map(rows.map(r => [r.account_id, r]));
+  } catch (err) {
+    return new Map();
+  }
+}
+
+/* ---------------- gathering a year ---------------- */
+
+async function gather(accountId, year, progress) {
+  const from = Date.UTC(year, 0, 1) / 1000;
+  const to = Date.UTC(year + 1, 0, 1) / 1000 - 1;
+
+  progress(0.04, 'Looking up the player');
+  const [assets, profiles, historyAll] = await Promise.all([
+    loadAssets(),
+    fetchProfiles([accountId]),
+    api('/players/' + accountId + '/match-history', {}, { bodyOn429: true, emptyOn404: true }),
+  ]);
+  let history = historyAll
+    .filter(m => m.start_time >= from && m.start_time <= to
+      && m.game_mode === NORMAL_GAME_MODE && COUNTED_MATCH_MODES.includes(m.match_mode))
+    .sort((a, b) => a.start_time - b.start_time);
+
+  // The player's own row of every match: deaths with killer, final stats, lane.
+  progress(0.12, 'Reading ' + fmt(history.length) + ' matches');
+  const mine = [];
+  let maxId;
+  for (let page = 0; page < 12; page++) {
+    const rows = await api('/matches/metadata', {
+      account_ids: accountId, only_filtered_players: true, game_mode: 'normal',
+      min_unix_timestamp: from, max_unix_timestamp: to,
+      include_player_death_details: true, include_player_final_stats: true,
+      extra_player_columns: 'assigned_lane,denies', extra_match_columns: 'slot_hero_ids',
+      order_by: 'match_id', order_direction: 'desc', limit: 1000, max_match_id: maxId,
+    }, { emptyOn404: true });
+    mine.push(...rows);
+    if (rows.length < 1000) break;
+    maxId = Math.min(...rows.map(r => r.match_id)) - 1;
+  }
+  // The stored match history can lag behind; the detailed records then make the better list.
+  if (mine.length > history.length) history = historyFromMine(mine);
+
+  // Everyone else in those lobbies: lane opponents' denies and what their abilities did to this player.
+  const ids = mine.map(m => m.match_id);
+  const chunks = [];
+  for (let i = 0; i < ids.length; i += LOBBY_CHUNK) chunks.push(ids.slice(i, i + LOBBY_CHUNK));
+  const lobby = newLobbyTally();
+  let done = 0;
+  const worker = async () => {
+    while (chunks.length) {
+      const chunk = chunks.shift();
+      try {
+        const rows = await api('/matches/metadata', {
+          match_ids: chunk, include_info: false, include_player_damage_matrix: true,
+          extra_player_columns: 'assigned_lane,denies', limit: chunk.length,
+        }, { emptyOn404: true });
+        for (const match of rows) tallyLobby(lobby, match, accountId, assets);
+      } catch (err) {
+        lobby.failed += chunk.length;
+      }
+      done += chunk.length;
+      progress(0.2 + 0.7 * (done / ids.length), 'Reviewing the damage: ' + fmt(done) + ' of ' + fmt(ids.length) + ' matches');
+    }
+  };
+  await Promise.all(Array.from({ length: LOBBY_PARALLEL }, worker));
+
+  progress(0.94, 'Finding your twin');
+  let mates = [];
+  try {
+    mates = await api('/players/' + accountId + '/mate-stats',
+      { min_unix_timestamp: from, max_unix_timestamp: to, min_matches_played: 3 }, { emptyOn404: true });
+  } catch (err) { /* the twin card is optional */ }
+  mates.sort((a, b) => b.matches_played - a.matches_played);
+  const twin = mates[0] || null;
+  const twinProfile = twin ? (await fetchProfiles([twin.mate_id])).get(twin.mate_id) : null;
+
+  progress(1, 'Done');
+  return buildStats({
+    accountId, year, assets, history, mine, lobby,
+    profile: profiles.get(accountId) || null,
+    twin: twin && { ...twin, profile: twinProfile || null },
+  });
+}
+
+/** Rebuilds match-history style rows from the detailed records. */
+function historyFromMine(mine) {
+  return mine.filter(m => m.players?.[0]).map(m => {
+    const p = m.players[0];
+    const fs = p.final_stats || {};
+    return {
+      start_time: Date.parse(String(m.start_time).replace(' ', 'T') + 'Z') / 1000 || 0,
+      match_duration_s: m.duration_s || 0, hero_id: p.hero_id,
+      match_result: m.winning_team === p.team ? 1 : 0, player_team: 1,
+      player_kills: fs.kills || 0, player_deaths: fs.deaths || 0, player_assists: fs.assists || 0,
+    };
+  }).sort((a, b) => a.start_time - b.start_time);
+}
+
+function newLobbyTally() {
+  return { matches: 0, failed: 0, laneDenied: 0, ults: new Map() };
+}
+
+function tallyLobby(tally, match, accountId, assets) {
+  const players = match.players || [];
+  const me = players.find(p => p.account_id === accountId);
+  if (!me) return;
+  tally.matches++;
+  for (const p of players) {
+    if (p.team === me.team) continue;
+    if (p.assigned_lane === me.assigned_lane) tally.laneDenied += p.denies || 0;
+    for (const e of p.damage_matrix || []) {
+      if (e.stat_type !== 'damage' || e.target_slot !== me.player_slot || e.dealer_slot !== p.player_slot) continue;
+      if (!(e.value > 0)) continue;
+      if (assets.abilities.get(e.source)?.ability_type !== 'ultimate') continue;
+      const key = p.hero_id + '|' + e.source;
+      const row = tally.ults.get(key) || { heroId: p.hero_id, source: e.source, damage: 0, matches: 0 };
+      row.damage += e.value;
+      row.matches++;
+      tally.ults.set(key, row);
+    }
+  }
+}
+
+/* ---------------- stats ---------------- */
+
+function buildStats({ accountId, year, assets, history, mine, lobby, profile, twin }) {
+  const heroName = id => assets.heroes.get(id)?.name || 'Hero ' + id;
+  const s = {
+    accountId, year, assets,
+    name: profile?.personaname || 'Player ' + accountId,
+    avatar: profile?.avatarfull || null,
+    matches: history.length, wins: 0, seconds: 0, kills: 0, deaths: 0, assists: 0,
+    winStreak: 0, lossStreak: 0, heroes: [],
+    detailed: 0, lobbyMatches: lobby.matches,
+    deathsDetailed: 0, npcDeaths: 0, fastestDeath: null, soulsLost: 0,
+    parryMiss: 0, parryHit: 0, myDenies: 0,
+    laneDenied: lobby.laneDenied, killers: [], ults: [], twin: null,
+  };
+
+  // Totals, heroes and streaks come from the match history, which is the most complete list.
+  const perHero = new Map();
+  let run = 0, runWon = null;
+  for (const m of history) {
+    const won = m.match_result === m.player_team;
+    s.wins += won ? 1 : 0;
+    s.seconds += m.match_duration_s || 0;
+    s.kills += m.player_kills || 0;
+    s.deaths += m.player_deaths || 0;
+    s.assists += m.player_assists || 0;
+    const hero = perHero.get(m.hero_id) || { id: m.hero_id, name: heroName(m.hero_id), games: 0, wins: 0 };
+    hero.games++; hero.wins += won ? 1 : 0;
+    perHero.set(m.hero_id, hero);
+    run = won === runWon ? run + 1 : 1;
+    runWon = won;
+    if (won) s.winStreak = Math.max(s.winStreak, run); else s.lossStreak = Math.max(s.lossStreak, run);
+  }
+  s.heroes = [...perHero.values()].sort((a, b) => b.games - a.games || b.wins - a.wins);
+
+  const killers = new Map();
+  for (const m of mine) {
+    const p = m.players?.[0];
+    if (!p) continue;
+    s.detailed++;
+    const slotHero = m.slot_hero_ids || [];
+    for (const d of p.death_details || []) {
+      s.deathsDetailed++;
+      if (s.fastestDeath === null || d.game_time_s < s.fastestDeath) s.fastestDeath = d.game_time_s;
+      const slot = d.killer_player_slot;
+      if (!slot) s.npcDeaths++;                       // slot 0 is every non-hero unit
+      else if (slotHero[slot]) killers.set(slotHero[slot], (killers.get(slotHero[slot]) || 0) + 1);
+    }
+    const fs = p.final_stats || {};
+    const custom = fs.custom_user_stats || {};
+    s.parryMiss += custom['Parry Miss'] || 0;
+    s.parryHit += custom['Parry Success'] || 0;
+    s.soulsLost += fs.gold_death_loss || 0;
+    s.myDenies += p.denies || 0;
+  }
+  s.killers = [...killers].map(([id, kills]) => ({ id, name: heroName(id), kills })).sort((a, b) => b.kills - a.kills);
+
+  s.ults = [...lobby.ults.values()].map(u => ({
+    ...u, hero: heroName(u.heroId),
+    name: assets.abilities.get(u.source)?.name || u.source,
+  })).sort((a, b) => b.damage - a.damage);
+
+  if (twin) {
+    s.twin = {
+      id: twin.mate_id, games: twin.matches_played, wins: twin.wins,
+      name: twin.profile?.personaname || 'Player ' + twin.mate_id,
+      avatar: twin.profile?.avatarfull || null,
+    };
+  }
+  return s;
+}
+
+/** The share-card lines, as runs of plain and emphasised text. */
+function summaryLines(s) {
+  const lines = [];
+  const B = t => ({ t: String(t), b: true });
+  if (s.lobbyMatches) lines.push(['You got denied ', B(fmt(s.laneDenied)), ' times in lane this year']);
+  if (s.detailed) lines.push(['You died to objectives/troopers ', B(fmt(s.npcDeaths)), ' times']);
+  if (s.matches) lines.push(['Your highest win streak was ', B(s.winStreak), ' games, your highest loss streak was ', B(s.lossStreak)]);
+  if (s.detailed) lines.push(['You whiffed ', B(fmt(s.parryMiss)), ' parries']);
+  if (s.killers[0]) lines.push(['The hero who killed you the most was: ', B(s.killers[0].name)]);
+  if (s.ults[0]) lines.push(['The ult that hurt you the most was: ', B(s.ults[0].name), ' (' + s.ults[0].hero + ')']);
+  if (s.twin) lines.push(['Deadlock twin: ', B(s.twin.name)]);
+  return lines.map(line => line.map(seg => (typeof seg === 'string' ? { t: seg, b: false } : seg)));
+}
+
+/* ---------------- story ---------------- */
+
+function accentFor(s, heroId) {
+  const rgb = s.assets.heroes.get(heroId)?.colors?.ui;
+  if (!rgb) return null;
+  // lift dark hero colours so they stay readable on the near-black background
+  const lum = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) / 255;
+  const lift = lum < 0.55 ? (0.55 - lum) / (1 - lum) : 0;
+  const c = rgb.map(v => Math.round(v + (255 - v) * lift));
+  return 'rgb(' + c.join(',') + ')';
+}
+
+function heroPortrait(s, heroId) {
+  const img = s.assets.heroes.get(heroId)?.images;
+  const src = img?.icon_hero_card_webp || img?.icon_hero_card;
+  return src ? h('img', { class: 'portrait', src, alt: '', loading: 'lazy', onerror: e => e.target.remove() }) : null;
+}
+
+function avatar(src, cls) {
+  return src ? h('img', { class: 'ava ' + cls, src, alt: '', referrerpolicy: 'no-referrer', onerror: e => e.target.remove() }) : null;
+}
+
+function num(value, cls) {
+  return h('div', { class: 'big ' + (cls || ''), 'data-count': value }, fmt(value));
+}
+
+/** Shrinks a name until its longest word fits on one line, so words never break mid-way. */
+function fitWords(root) {
+  for (const el of root.querySelectorAll('.big.word')) {
+    el.style.fontSize = '';
+    const probe = h('span', { style: 'white-space:nowrap;visibility:hidden;position:absolute' });
+    el.append(probe);
+    let widest = 0;
+    for (const word of el.firstChild.textContent.split(/\s+/)) {
+      probe.textContent = word;
+      widest = Math.max(widest, probe.offsetWidth);
+    }
+    probe.remove();
+    const room = el.clientWidth;
+    if (widest > room && room > 0) {
+      el.style.fontSize = Math.max(22, Math.floor(parseFloat(getComputedStyle(el).fontSize) * room / widest)) + 'px';
+    }
+  }
+}
+
+function buildCards(s) {
+  const cards = [];
+  const card = (opts, ...kids) => cards.push(
+    h('section', { class: 'card ' + (opts.cls || ''), style: opts.accent ? '--accent:' + opts.accent : null },
+      h('div', { class: 'rays' }), h('div', { class: 'in' }, ...kids)));
+
+  card({ cls: 'cover' },
+    avatar(s.avatar, 'lg'),
+    h('div', { class: 'kicker' }, s.year + ' in review'),
+    h('h1', null, 'Deadlock ', h('span', null, 'Wrapped')),
+    h('div', { class: 'rule' }, h('i')),
+    h('div', { class: 'who' }, s.name),
+    h('p', { class: 'dim' }, fmt(s.matches) + ' matches on the record'));
+
+  card({},
+    h('div', { class: 'kicker' }, 'Time served'),
+    h('h2', null, 'Hours you spent in a match this year'),
+    num(s.seconds / 3600),
+    h('p', null, 'Across ', h('b', null, fmt(s.matches)), ' matches. You won ', h('b', null, fmt(s.wins)),
+      ' of them, a ', h('b', null, pct(s.wins, s.matches) + '%'), ' win rate.'),
+    h('p', { class: 'dim' }, fmt(s.kills) + ' kills, ' + fmt(s.deaths) + ' deaths, ' + fmt(s.assists) + ' assists.'));
+
+  const main = s.heroes[0];
+  if (main) {
+    card({ accent: accentFor(s, main.id) },
+      heroPortrait(s, main.id),
+      h('div', { class: 'kicker' }, 'Your main'),
+      h('div', { class: 'big word' }, main.name),
+      h('p', null, h('b', null, fmt(main.games)), ' matches, ', h('b', null, pct(main.wins, main.games) + '%'), ' won.'),
+      s.heroes.length > 1 && h('ol', { class: 'runners' }, s.heroes.slice(1, 4).map((x, i) =>
+        h('li', null, h('span', { class: 'n' }, i + 2), h('span', null, x.name),
+          h('span', { class: 'v' }, fmt(x.games) + ' · ' + pct(x.wins, x.games) + '%')))));
+  }
+
+  if (s.lobbyMatches) {
+    card({ accent: 'var(--teal)' },
+      h('div', { class: 'kicker' }, 'Laning phase'),
+      h('h2', null, 'Times you got denied in lane'),
+      num(s.laneDenied),
+      h('p', null, 'That is every deny your lane opponents landed against you. You answered with ',
+        h('b', null, fmt(s.myDenies)), ' of your own.'));
+  }
+
+  if (s.detailed) {
+    card({ accent: 'var(--red)' },
+      h('div', { class: 'kicker' }, 'Cause of death: not a player'),
+      h('h2', null, 'Times you died to objectives, troopers and other things that are not heroes'),
+      num(s.npcDeaths),
+      h('p', null, 'Out of ', h('b', null, fmt(s.deathsDetailed)), ' deaths in total, which cost you ',
+        h('b', null, fmt(s.soulsLost)), ' souls.'),
+      s.fastestDeath !== null && h('p', { class: 'dim' }, 'Your fastest death came ' + clock(s.fastestDeath) + ' into a match.'));
+  }
+
+  card({},
+    h('div', { class: 'kicker' }, 'Streaks'),
+    h('h2', null, 'Your best run and your worst one'),
+    h('div', { class: 'duo' },
+      h('div', null, h('div', { class: 'lbl' }, 'Wins in a row'), num(s.winStreak)),
+      h('div', { class: 'lose' }, h('div', { class: 'lbl' }, 'Losses in a row'), num(s.lossStreak))),
+    h('p', { class: 'dim' }, s.lossStreak > s.winStreak
+      ? 'The queue button was not your friend that night.'
+      : 'More heater than tilt. Respectable.'));
+
+  if (s.detailed && s.parryMiss + s.parryHit > 0) {
+    card({},
+      h('div', { class: 'kicker' }, 'Parry report'),
+      h('h2', null, 'Parries you whiffed'),
+      num(s.parryMiss),
+      h('p', null, 'You landed ', h('b', null, fmt(s.parryHit)), ', so ',
+        h('b', null, pct(s.parryHit, s.parryHit + s.parryMiss) + '%'), ' of your parries connected.'));
+  }
+
+  const nemesis = s.killers[0];
+  if (nemesis) {
+    card({ accent: accentFor(s, nemesis.id) || 'var(--red)' },
+      heroPortrait(s, nemesis.id),
+      h('div', { class: 'kicker' }, 'The hero who killed you the most'),
+      h('div', { class: 'big word' }, nemesis.name),
+      h('p', null, h('b', null, fmt(nemesis.kills)), ' kills on you this year.'),
+      s.killers.length > 1 && h('ol', { class: 'runners' }, s.killers.slice(1, 4).map((x, i) =>
+        h('li', null, h('span', { class: 'n' }, i + 2), h('span', null, x.name), h('span', { class: 'v' }, fmt(x.kills))))));
+  }
+
+  const ult = s.ults[0];
+  if (ult) {
+    const art = s.assets.abilities.get(ult.source);
+    const src = art?.image_webp || art?.image;
+    card({ accent: accentFor(s, ult.heroId) || 'var(--red)' },
+      src && h('img', { class: 'icon', src, alt: '', loading: 'lazy', onerror: e => e.target.remove() }),
+      h('div', { class: 'kicker' }, 'The ult that hurt you the most'),
+      h('div', { class: 'big word' }, ult.name),
+      h('p', null, ult.hero + ' players hit you with it for ', h('b', null, fmt(ult.damage)),
+        ' damage across ', h('b', null, fmt(ult.matches)), ' matches.'),
+      s.ults.length > 1 && h('ol', { class: 'runners' }, s.ults.slice(1, 4).map((x, i) =>
+        h('li', null, h('span', { class: 'n' }, i + 2), h('span', null, x.name + ' (' + x.hero + ')'),
+          h('span', { class: 'v' }, fmt(x.damage))))));
+  }
+
+  if (s.twin) {
+    card({ accent: 'var(--teal)' },
+      avatar(s.twin.avatar, 'lg'),
+      h('div', { class: 'kicker' }, 'Your Deadlock twin'),
+      h('div', { class: 'big word' }, s.twin.name),
+      h('p', null, 'Your most frequent teammate: ', h('b', null, fmt(s.twin.games)), ' matches together, ',
+        h('b', null, pct(s.twin.wins, s.twin.games) + '%'), ' won.'));
+  }
+
+  const lines = summaryLines(s);
+  const status = h('span', { role: 'status', 'aria-live': 'polite' });
+  const missing = s.matches - s.detailed;
+  card({ cls: 'summary' },
+    h('div', { class: 'kicker' }, s.name + ' · ' + s.year),
+    h('h1', { style: 'font-family:var(--display);font-weight:400;font-size:2.4rem;line-height:1;margin:8px 0 0' }, 'Deadlock Wrapped'),
+    h('ul', { class: 'sumlist' }, lines.map(line =>
+      h('li', null, line.map(seg => (seg.b ? h('b', null, seg.t) : seg.t))))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn', type: 'button', onclick: () => shareImage(s, status) }, 'Save image'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => copyText(s, status) }, 'Copy text'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: reset }, 'Another player')),
+    h('div', { class: 'note' }, status),
+    h('div', { class: 'note' },
+      missing > 0 ? 'Lane, death and damage numbers cover ' + fmt(s.detailed) + ' of ' + fmt(s.matches) + ' matches; the rest have no detailed record. ' : '',
+      'Standard 6v6 matches only. Fan project, not affiliated with Valve. Data from ',
+      h('a', { href: 'https://deadlock-api.com', target: '_blank', rel: 'noopener' }, 'deadlock-api.com'), '.'));
+
+  return cards;
+}
+
+function showStory(s) {
+  const story = $('#story');
+  const cards = buildCards(s);
+  const ticks = h('div', { class: 'ticks', 'aria-hidden': 'true' }, cards.map(() => h('i')));
+  cards.slice(0, -1).forEach((c, i) => c.append(
+    h('button', { class: 'next', type: 'button', onclick: () => cards[i + 1].scrollIntoView() }, i ? 'Next ↓' : 'Begin ↓')));
+  story.replaceChildren(ticks, ...cards);
+  show('story');
+  story.scrollTop = 0;
+  fitWords(story);
+  document.fonts?.ready.then(() => fitWords(story));
+  window.onresize = () => fitWords(story);
+
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const seen = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      const i = cards.indexOf(entry.target);
+      [...ticks.children].forEach((t, j) => t.classList.toggle('on', j <= i));
+      if (entry.target.classList.contains('seen')) continue;
+      entry.target.classList.add('seen');
+      if (!still) entry.target.querySelectorAll('[data-count]').forEach(countUp);
+    }
+  }, { root: story, threshold: 0.55 });
+  cards.forEach(c => seen.observe(c));
+
+  story.onkeydown = null;
+  document.onkeydown = e => {
+    if (story.hidden || e.target.closest('button, a, input, select')) return;
+    const step = ['ArrowDown', 'ArrowRight', 'PageDown', ' '].includes(e.key) ? 1
+      : ['ArrowUp', 'ArrowLeft', 'PageUp'].includes(e.key) ? -1 : 0;
+    if (!step) return;
+    e.preventDefault();
+    const current = Math.round(story.scrollTop / story.clientHeight);
+    cards[Math.max(0, Math.min(cards.length - 1, current + step))].scrollIntoView();
+  };
+}
+
+function countUp(el) {
+  const target = Number(el.dataset.count);
+  if (!(target > 0)) return;
+  const start = performance.now(), dur = 900;
+  const tick = now => {
+    const t = Math.min(1, (now - start) / dur);
+    el.textContent = fmt(target * (1 - Math.pow(1 - t, 3)));
+    if (t < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+/* ---------------- sharing ---------------- */
+
+function plainSummary(s) {
+  return ['Deadlock Wrapped ' + s.year + ' · ' + s.name, ...summaryLines(s).map(l => l.map(x => x.t).join(''))].join('\n');
+}
+
+async function copyText(s, status) {
+  try {
+    await navigator.clipboard.writeText(plainSummary(s));
+    status.textContent = 'Copied.';
+  } catch (err) {
+    status.textContent = 'Copying was blocked by the browser. Select the lines above instead.';
+  }
+}
+
+async function shareImage(s, status) {
+  try { await document.fonts.ready; } catch (err) { /* draw with fallbacks */ }
+  const canvas = drawShareCard(s);
+  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+  if (!blob) { status.textContent = 'Could not render the image in this browser.'; return; }
+  const file = new File([blob], 'deadlock-wrapped-' + s.year + '.png', { type: 'image/png' });
+  if (navigator.canShare?.({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  const link = h('a', { href: URL.createObjectURL(blob), download: file.name });
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 4000);
+  status.textContent = 'Image saved.';
+}
+
+function drawShareCard(s) {
+  const W = 1080, PAD = 84;
+  const css = getComputedStyle(document.documentElement);
+  const col = n => css.getPropertyValue(n).trim();
+  const display = css.getPropertyValue('--display'), text = css.getPropertyValue('--text');
+  const lines = summaryLines(s);
+  const size = 54, lead = 70, gap = 32;
+
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d');
+  const font = bold => (bold ? '700 ' : '400 ') + size + 'px ' + text;
+
+  // lay the lines out first so the card is exactly as tall as it needs to be
+  const laid = lines.map(line => {
+    const rows = [[]];
+    let x = 0;
+    for (const seg of line) {
+      ctx.font = font(seg.b);
+      for (const word of seg.t.split(/(\s+)/)) {
+        if (!word) continue;
+        const w = ctx.measureText(word).width;
+        if (x + w > W - PAD * 2 && word.trim() && x > 0) { rows.push([]); x = 0; }
+        if (!word.trim() && x === 0) continue;
+        rows[rows.length - 1].push({ word, b: seg.b, x });
+        x += w;
+      }
+    }
+    return rows;
+  });
+  const bodyH = laid.reduce((sum, rows) => sum + rows.length * lead + gap, 0);
+  const top = 520;
+  const H = Math.max(1350, top + bodyH + 150);
+  canvas.width = W; canvas.height = H;
+
+  ctx.fillStyle = col('--ink'); ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(W / 2, H + 260);
+  ctx.fillStyle = col('--amber'); ctx.globalAlpha = 0.05;
+  for (let a = 0; a < 360; a += 9) {
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 1700, (a * Math.PI) / 180, ((a + 2.2) * Math.PI) / 180); ctx.fill();
+  }
+  ctx.restore();
+  const glow = ctx.createRadialGradient(W / 2, H * 1.08, 0, W / 2, H * 1.08, H * 0.7);
+  glow.addColorStop(0, 'rgba(240,169,59,.26)'); glow.addColorStop(1, 'rgba(240,169,59,0)');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = col('--amber'); ctx.globalAlpha = 0.5; ctx.lineWidth = 2;
+  ctx.strokeRect(36, 36, W - 72, H - 72); ctx.globalAlpha = 1;
+
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillStyle = col('--amber');
+  ctx.font = '600 30px ' + text;
+  try { ctx.letterSpacing = '7px'; } catch (err) { /* older browsers */ }
+  ctx.fillText((s.year + ' IN REVIEW').toUpperCase(), PAD, 150);
+  try { ctx.letterSpacing = '0px'; } catch (err) { /* older browsers */ }
+  ctx.fillStyle = col('--paper');
+  ctx.font = '400 112px ' + display;
+  ctx.fillText('Deadlock', PAD, 254);
+  ctx.fillStyle = col('--amber');
+  ctx.fillText('Wrapped', PAD, 356);
+  ctx.fillStyle = col('--paper');
+  ctx.font = '600 46px ' + text;
+  let who = s.name;
+  while (ctx.measureText(who).width > W - PAD * 2 && who.length > 4) who = who.slice(0, -2);
+  ctx.fillText(who === s.name ? who : who + '…', PAD, 428);
+
+  let y = top;
+  for (const rows of laid) {
+    for (const row of rows) {
+      for (const piece of row) {
+        ctx.font = font(piece.b);
+        ctx.fillStyle = col(piece.b ? '--amber' : '--paper');
+        ctx.fillText(piece.word, PAD + piece.x, y);
+      }
+      y += lead;
+    }
+    y += gap;
+  }
+  ctx.fillStyle = col('--muted');
+  ctx.font = '400 28px ' + text;
+  ctx.fillText('Fan project · data from deadlock-api.com', PAD, H - 84);
+  return canvas;
+}
+
+/* ---------------- screens and flow ---------------- */
+
+function show(id) {
+  for (const name of ['start', 'loading', 'story']) $('#' + name).hidden = name !== id;
+}
+
+function setMessage(text) { $('#msg').textContent = text || ''; }
+
+function reset() {
+  history.replaceState(null, '', location.pathname);
+  document.onkeydown = null;
+  window.onresize = null;
+  $('#results').replaceChildren();
+  setMessage('');
+  show('start');
+  $('#q').focus();
+}
+
+async function run(accountId, year, name) {
+  $('#loadname').textContent = name || 'One moment';
+  $('#barfill').style.width = '0';
+  $('#stage').textContent = '';
+  show('loading');
+  try {
+    const stats = await gather(accountId, year, (frac, label) => {
+      $('#barfill').style.width = Math.round(frac * 100) + '%';
+      $('#stage').textContent = label;
+    });
+    if (!stats.matches) {
+      show('start');
+      setMessage('No standard matches on record for ' + stats.name + ' in ' + year + '. Try another year, or check the ID.');
+      return;
+    }
+    const params = new URLSearchParams({ id: accountId, year });
+    history.replaceState(null, '', location.pathname + '?' + params);
+    showStory(stats);
+  } catch (err) {
+    console.error(err);
+    show('start');
+    setMessage(err.status === 429
+      ? 'The stats API is rate limiting this connection. Give it a minute and try again.'
+      : 'Could not reach the stats API (' + (err.status || 'error') + '). Try again in a moment.');
+  }
+}
+
+async function onLookup(event) {
+  event.preventDefault();
+  const year = Number($('#year').value);
+  const parsed = parseInput($('#q').value);
+  $('#results').replaceChildren();
+  setMessage('');
+  if (parsed.accountId !== undefined) {
+    if (!Number.isInteger(parsed.accountId) || parsed.accountId <= 0 || parsed.accountId > 4294967295) {
+      setMessage('That does not look like a valid Steam ID.');
+      return;
+    }
+    run(parsed.accountId, year);
+    return;
+  }
+  if (parsed.query.length < 2) { setMessage('Type at least two characters.'); return; }
+  setMessage('Searching…');
+  try {
+    const found = await searchPlayers(parsed.query);
+    if (!found.length) {
+      setMessage('No Deadlock player found by that name. A profile link or SteamID64 always works.');
+      return;
+    }
+    setMessage('');
+    $('#results').replaceChildren(...found.map(p => h('li', null,
+      h('button', { type: 'button', onclick: () => run(p.account_id, year, p.personaname) },
+        p.avatarmedium ? h('img', { src: p.avatarmedium, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'ava' }),
+        h('span', null, h('div', { class: 'nm' }, p.personaname), h('div', { class: 'sub' }, 'ID ' + p.account_id)),
+        h('span', { class: 'sub' }, fmt(p.matches_played_last_30d || 0) + ' recent matches')))));
+  } catch (err) {
+    console.error(err);
+    setMessage('Search is unavailable right now (' + (err.status || 'error') + '). A profile link or SteamID64 still works.');
+  }
+}
+
+function init() {
+  const thisYear = new Date().getUTCFullYear();
+  const yearSel = $('#year');
+  for (let y = thisYear; y >= 2024; y--) yearSel.append(h('option', { value: y }, y));
+  $('#lookup').addEventListener('submit', onLookup);
+
+  const params = new URLSearchParams(location.search);
+  const id = Number(params.get('id'));
+  const year = Number(params.get('year'));
+  if (year >= 2024 && year <= thisYear) yearSel.value = year;
+  if (Number.isInteger(id) && id > 0 && id <= 4294967295) run(id, Number(yearSel.value));
+}
+
+init();
+</script>
+</body>
+</html>
