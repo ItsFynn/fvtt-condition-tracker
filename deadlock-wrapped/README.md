@@ -29,11 +29,13 @@ browser. Only standard 6v6 ranked and unranked matches are counted.
 
 | Stat | Source |
 | --- | --- |
-| Matches, hours, win rate, streaks, heroes | `/v1/players/{id}/match-history` |
-| Deaths and killers, parries, souls lost | `/v1/matches/metadata` (the player's own row) |
+| Matches, hours, win rate, streaks, heroes, busiest day, longest sitting, favourite hour, longest match | `/v1/players/{id}/match-history` |
+| Deaths and killers, time spent dead, fastest death, parries, accuracy, headshots, souls, go-to item, rank badges | `/v1/matches/metadata` (the player's own row) |
 | Denies by lane opponents | Whole-match denies of the two enemies assigned to the same lane |
-| Ult that hurt you most | Enemy damage matrix entries for ultimates that target the player |
-| Most frequent teammate | `/v1/players/{id}/mate-stats` |
+| Ult that hurt you most, your deadliest ability | Damage matrix entries to and from the player |
+| Hero you killed most, hardest and easiest matchup, best ally hero | Death details and hero line-ups of every match |
+| Most frequent teammate, most-met opponent | `/v1/players/{id}/mate-stats`, `/v1/players/{id}/enemy-stats` |
+| Who solo-ulted you most | Full match records, see below |
 | Deadlock twin | Similarity search, see below |
 
 Sinner's Sacrifice timings are not in the match data, so that line from the original idea is replaced
@@ -55,7 +57,7 @@ It is the closest of that pool, not of every Deadlock player.
 
 ## Solo ults (deep scan)
 
-Who solo-ulted the player is not a stored stat, so it is reconstructed on request from the full record
+Who solo-ulted the player is not a stored stat, so it is reconstructed from the full record
 of every match (`/v1/matches/{id}/metadata`, about 0.26 MB each compressed). The damage matrix there is
 sampled every 3 minutes and its lethal entries hold the damage a player took in the roughly 40 seconds
 before each death, by dealer and source. A death that is the only one in its sample can therefore be
@@ -66,5 +68,10 @@ taken apart. It counts as a solo ult when:
 
 Deaths that share a sample with another death cannot be judged (roughly 4 in 10), and ultimates that
 deal no damage never show up. The card states how many deaths it could judge.
+
+The scan starts by itself as soon as the story is on screen and runs in the background: the card shows
+its progress, and the result is added to the summary and the share image when it lands. It takes a few
+seconds for a handful of matches and about a minute and a half for 600. It can be stopped from the card,
+and it waits for a tap when the browser asks for reduced data use.
 
 Fan project, not affiliated with Valve.
