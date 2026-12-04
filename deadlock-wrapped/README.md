@@ -2,7 +2,8 @@
 
 A year-in-review page for Deadlock players. Enter a Steam name, profile link or ID and it builds a
 swipeable story from public match data: lane denies, deaths to non-players, win and loss streaks,
-whiffed parries, the hero who killed you most, the ult that hurt you most and your most frequent teammate.
+whiffed parries, the hero who killed you most, the ult that hurt you most, your most frequent teammate and
+your Deadlock twin, the player most similar to you.
 
 It is one static file, `index.html`, with no build step. Open it in a browser or host the folder on
 any static host (GitHub Pages works). A result can be linked directly with `?id=<account id>&year=<year>`.
@@ -18,10 +19,25 @@ browser. Only standard 6v6 ranked and unranked matches are counted.
 | Deaths and killers, parries, souls lost | `/v1/matches/metadata` (the player's own row) |
 | Denies by lane opponents | Whole-match denies of the two enemies assigned to the same lane |
 | Ult that hurt you most | Enemy damage matrix entries for ultimates that target the player |
-| Deadlock twin | `/v1/players/{id}/mate-stats`, teammate with the most matches |
+| Most frequent teammate | `/v1/players/{id}/mate-stats` |
+| Deadlock twin | Similarity search, see below |
 
 Sinner's Sacrifice timings are not in the match data, so that line from the original idea is replaced
 by whiffed parries.
+
+## Deadlock twin
+
+The twin is the most similar player that can be found with a handful of requests:
+
+1. Take the 600 players closest in number of matches on the same main hero
+   (`/v1/analytics/scoreboards/players`, sorted by matches above and below the player's own count).
+2. Fetch every hero they played that year (`/v1/players/hero-stats`) and score each one from 0 to 1:
+   50% hero mix (the share of matches spent on the same heroes in the same proportions), 20% win rates on
+   shared heroes, 15% kills, deaths and assists per match, 15% number of matches.
+3. Look up country (Steam profile) and server region for the 40 best. Someone from another country, or
+   another server region when a country is unknown, is preferred if they score within 5 points of the best.
+
+It is the closest of that pool, not of every Deadlock player.
 
 ## Solo ults (deep scan)
 

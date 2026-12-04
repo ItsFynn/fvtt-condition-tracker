@@ -199,6 +199,11 @@ select option { color: #111; }
 .card .bar { margin-top: 20px; }
 .solo .btn { align-self: flex-start; margin-top: 22px; }
 .card p.fine { color: #8c7f6b; font-size: .8em; }
+.versus { border-collapse: collapse; width: 100%; max-width: 24em; margin-top: 18px; font-variant-numeric: tabular-nums; }
+.versus th, .versus td { text-align: right; padding: 6px 0 6px 12px; border-bottom: 1px solid var(--line); font-weight: 400; white-space: nowrap; }
+.versus th:first-child { text-align: left; padding-left: 0; white-space: normal; }
+.versus thead th { color: var(--accent, var(--amber)); font-size: .74em; font-weight: 600; letter-spacing: .18em; text-transform: uppercase; }
+.versus td { color: var(--muted); }
 .note { color: #7d705e; font-size: .74em; margin-top: 18px; }
 .note a { color: inherit; }
 
@@ -268,6 +273,10 @@ const NORMAL_GAME_MODE = 1;          // match-history: 1 = normal 6v6, 4 = stree
 const COUNTED_MATCH_MODES = [1, 4];  // match-history: 1 = unranked, 4 = ranked
 const LOBBY_CHUNK = 40;
 const LOBBY_PARALLEL = 3;
+const TWIN_POOL = 600;               // players nearest to you in matches on your main hero
+const TWIN_SHORTLIST = 40;           // best scores, looked up for name, country and server region
+const TWIN_ABROAD_MARGIN = 0.05;     // how much similarity a twin from elsewhere may give up to be preferred
+const TWIN_WEIGHTS = { heroes: 0.5, wins: 0.2, kda: 0.15, volume: 0.15 };
 const DEEP_PARALLEL = 4;
 const DEEP_SPACING_MS = 125;         // stays under the API's 100 requests per 10 s for full match records
 const DEEP_MB_PER_MATCH = 0.26;      // typical compressed size of one full match record
@@ -437,22 +446,126 @@ async function gather(accountId, year, progress) {
   };
   await Promise.all(Array.from({ length: LOBBY_PARALLEL }, worker));
 
-  progress(0.94, 'Finding your twin');
+  progress(0.91, 'Checking who you queue with');
   let mates = [];
   try {
     mates = await api('/players/' + accountId + '/mate-stats',
       { min_unix_timestamp: from, max_unix_timestamp: to, min_matches_played: 3 }, { emptyOn404: true });
-  } catch (err) { /* the twin card is optional */ }
+  } catch (err) { /* the teammate card is optional */ }
   mates.sort((a, b) => b.matches_played - a.matches_played);
-  const twin = mates[0] || null;
-  const twinProfile = twin ? (await fetchProfiles([twin.mate_id])).get(twin.mate_id) : null;
+  const duo = mates[0] || null;
+  const duoProfile = duo ? (await fetchProfiles([duo.mate_id])).get(duo.mate_id) : null;
 
-  progress(1, 'Done');
-  return buildStats({
+  const stats = buildStats({
     accountId, year, assets, history, mine, lobby,
     profile: profiles.get(accountId) || null,
-    twin: twin && { ...twin, profile: twinProfile || null },
+    duo: duo && { ...duo, profile: duoProfile || null },
   });
+
+  progress(0.94, 'Searching for your twin');
+  try {
+    stats.twin = await findTwin(stats, from, to, profiles.get(accountId) || null);
+  } catch (err) { /* the twin card is optional */ }
+
+  progress(1, 'Done');
+  return stats;
+}
+
+/* ---------------- twin: the most similar player ---------------- */
+
+/** 0..1 similarity of two players, each { heroes: Map(id -> { games, wins }), games, kills, deaths, assists }. */
+function similarity(a, b) {
+  let overlap = 0, winGap = 0;
+  for (const [id, x] of a.heroes) {
+    const y = b.heroes.get(id);
+    if (!y) continue;
+    const shared = Math.min(x.games / a.games, y.games / b.games);
+    overlap += shared;
+    // win rates pulled toward 50% so a handful of matches cannot swing the comparison
+    winGap += shared * Math.abs((x.wins + 5) / (x.games + 10) - (y.wins + 5) / (y.games + 10));
+  }
+  const wins = overlap ? 1 - Math.min(1, winGap / overlap / 0.25) : 0;
+  const ratio = (p, q) => (Math.max(p, q) ? Math.min(p, q) / Math.max(p, q) : 1);
+  const kda = (ratio(a.kills / a.games, b.kills / b.games) + ratio(a.deaths / a.games, b.deaths / b.games)
+    + ratio(a.assists / a.games, b.assists / b.games)) / 3;
+  const volume = ratio(a.games, b.games);
+  const W = TWIN_WEIGHTS;
+  return { score: W.heroes * overlap + W.wins * wins + W.kda * kda + W.volume * volume, overlap };
+}
+
+function regionLabel(region) {
+  return region.replace(/^dpkt-/, '').split(/[_-]/)
+    .map(w => (/^(us|eu|uk)$/.test(w) ? w.toUpperCase() : w.charAt(0).toUpperCase() + w.slice(1))).join(' ');
+}
+
+function countryName(code) {
+  try { return new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code; } catch (err) { return code; }
+}
+
+/**
+ * Looks for the player most like this one: takes the players closest in matches on the same main hero,
+ * compares hero mix, win rates on shared heroes, K/D/A and match count, and prefers someone from
+ * another country (or server region) when they are nearly as similar as the best match.
+ */
+async function findTwin(s, from, to, ownProfile) {
+  const main = s.heroes[0];
+  if (!main) return null;
+  const range = { min_unix_timestamp: from, max_unix_timestamp: to };
+  const board = (direction, bounds) => api('/analytics/scoreboards/players', {
+    hero_id: main.id, sort_by: 'matches', sort_direction: direction, ...bounds, ...range, limit: TWIN_POOL / 2,
+  }, { emptyOn404: true });
+  const [above, below] = await Promise.all([
+    board('asc', { min_matches: main.games }),
+    board('desc', { min_matches: 1, max_matches: main.games }),
+  ]);
+  const pool = [...new Set([...above, ...below].map(e => e.account_id))].filter(id => id !== s.accountId);
+  if (!pool.length) return null;
+
+  const rows = await api('/players/hero-stats', { account_ids: pool, ...range }, { emptyOn404: true });
+  const players = new Map();
+  for (const r of rows) {
+    if (!(r.matches_played > 0)) continue;
+    const p = players.get(r.account_id) || { id: r.account_id, heroes: new Map(), games: 0, wins: 0, kills: 0, deaths: 0, assists: 0 };
+    p.heroes.set(r.hero_id, { games: r.matches_played, wins: r.wins });
+    p.games += r.matches_played; p.wins += r.wins;
+    p.kills += r.kills; p.deaths += r.deaths; p.assists += r.assists;
+    players.set(r.account_id, p);
+  }
+  const me = {
+    heroes: new Map(s.heroes.map(x => [x.id, x])), games: s.matches,
+    kills: s.kills, deaths: s.deaths, assists: s.assists,
+  };
+  const ranked = [...players.values()].map(p => ({ ...p, ...similarity(me, p) }))
+    .sort((a, b) => b.score - a.score).slice(0, TWIN_SHORTLIST);
+  if (!ranked.length) return null;
+
+  const ids = ranked.map(p => p.id);
+  const [profiles, regionRows] = await Promise.all([
+    fetchProfiles(ids),
+    api('/players/region', { account_ids: [...ids, s.accountId] }, { emptyOn404: true }).catch(() => []),
+  ]);
+  const regions = new Map(regionRows.map(r => [r.account_id, r.region]));
+  const myCountry = ownProfile?.countrycode || null;
+  const myRegion = regions.get(s.accountId) || null;
+  const elsewhere = p => {
+    const country = profiles.get(p.id)?.countrycode;
+    if (myCountry && country) return country !== myCountry;
+    const region = regions.get(p.id);
+    return Boolean(myRegion && region && region !== myRegion);
+  };
+  const pick = ranked.find(p => elsewhere(p) && p.score >= ranked[0].score - TWIN_ABROAD_MARGIN) || ranked[0];
+
+  const profile = profiles.get(pick.id);
+  const country = profile?.countrycode || null;
+  const region = regions.get(pick.id) || null;
+  return {
+    id: pick.id, name: profile?.personaname || 'Player ' + pick.id, avatar: profile?.avatarfull || null,
+    score: pick.score, overlap: pick.overlap, games: pick.games, wins: pick.wins,
+    kda: [pick.kills, pick.deaths, pick.assists].map(v => v / pick.games),
+    where: country ? 'plays from ' + countryName(country) : region ? 'plays on ' + regionLabel(region) + ' servers' : null,
+    elsewhere: elsewhere(pick), pool: players.size, mainName: main.name,
+    heroes: s.heroes.slice(0, 4).map(x => ({ name: x.name, mine: x, theirs: pick.heroes.get(x.id) || null })),
+  };
 }
 
 /** Rebuilds match-history style rows from the detailed records. */
@@ -598,7 +711,7 @@ async function deepScan(s, onProgress) {
 
 /* ---------------- stats ---------------- */
 
-function buildStats({ accountId, year, assets, history, mine, lobby, profile, twin }) {
+function buildStats({ accountId, year, assets, history, mine, lobby, profile, duo }) {
   const heroName = id => assets.heroes.get(id)?.name || 'Hero ' + id;
   const s = {
     accountId, year, assets,
@@ -609,7 +722,7 @@ function buildStats({ accountId, year, assets, history, mine, lobby, profile, tw
     detailed: 0, lobbyMatches: lobby.matches,
     deathsDetailed: 0, npcDeaths: 0, fastestDeath: null, soulsLost: 0,
     parryMiss: 0, parryHit: 0, myDenies: 0,
-    laneDenied: lobby.laneDenied, killers: [], ults: [], twin: null,
+    laneDenied: lobby.laneDenied, killers: [], ults: [], twin: null, duo: null,
     matchIds: mine.map(m => m.match_id),
     deep: { status: 'idle', done: 0, result: null },
   };
@@ -660,11 +773,11 @@ function buildStats({ accountId, year, assets, history, mine, lobby, profile, tw
     name: assets.abilities.get(u.source)?.name || u.source,
   })).sort((a, b) => b.damage - a.damage);
 
-  if (twin) {
-    s.twin = {
-      id: twin.mate_id, games: twin.matches_played, wins: twin.wins,
-      name: twin.profile?.personaname || 'Player ' + twin.mate_id,
-      avatar: twin.profile?.avatarfull || null,
+  if (duo) {
+    s.duo = {
+      id: duo.mate_id, games: duo.matches_played, wins: duo.wins,
+      name: duo.profile?.personaname || 'Player ' + duo.mate_id,
+      avatar: duo.profile?.avatarfull || null,
     };
   }
   return s;
@@ -682,7 +795,7 @@ function summaryLines(s) {
   if (s.ults[0]) lines.push(['The ult that hurt you the most was: ', B(s.ults[0].name), ' (' + s.ults[0].hero + ')']);
   const solo = s.deep.result?.heroes[0];
   if (solo) lines.push(['The hero who solo-ulted you the most was: ', B(solo.name), ' (' + fmt(solo.count) + (solo.count === 1 ? ' time)' : ' times)')]);
-  if (s.twin) lines.push(['Deadlock twin: ', B(s.twin.name)]);
+  if (s.twin) lines.push(['Deadlock twin: ', B(s.twin.name), ' (' + Math.round(s.twin.score * 100) + '% match)']);
   return lines.map(line => line.map(seg => (typeof seg === 'string' ? { t: seg, b: false } : seg)));
 }
 
@@ -834,13 +947,36 @@ function buildCards(s) {
     renderSolo(s, cards[cards.length - 1]);
   }
 
+  if (s.duo) {
+    card({},
+      avatar(s.duo.avatar, 'lg'),
+      h('div', { class: 'kicker' }, 'Your most frequent teammate'),
+      h('div', { class: 'big word' }, s.duo.name),
+      h('p', null, h('b', null, fmt(s.duo.games)), ' matches together, ',
+        h('b', null, pct(s.duo.wins, s.duo.games) + '%'), ' won.'));
+  }
+
   if (s.twin) {
-    card({ accent: 'var(--teal)' },
-      avatar(s.twin.avatar, 'lg'),
+    const t = s.twin;
+    const side = x => (x ? fmt(x.games) + ' · ' + pct(x.wins, x.games) + '%' : 'never');
+    const perMatch = v => v.map(n => n.toFixed(1)).join(' / ');
+    card({ accent: 'var(--teal)', cls: 'twin' },
+      avatar(t.avatar, 'lg'),
       h('div', { class: 'kicker' }, 'Your Deadlock twin'),
-      h('div', { class: 'big word' }, s.twin.name),
-      h('p', null, 'Your most frequent teammate: ', h('b', null, fmt(s.twin.games)), ' matches together, ',
-        h('b', null, pct(s.twin.wins, s.twin.games) + '%'), ' won.'));
+      h('div', { class: 'big word' }, t.name),
+      h('p', null, h('b', null, Math.round(t.score * 100) + '% match'), t.where ? ', ' + t.where : '', '. ',
+        h('b', null, Math.round(t.overlap * 100) + '%'), ' of your matches are on the same heroes in the same proportions.'),
+      h('table', { class: 'versus' },
+        h('thead', null, h('tr', null, h('th'), h('th', null, 'You'), h('th', null, 'Them'))),
+        h('tbody', null,
+          t.heroes.map(x => h('tr', null, h('th', null, x.name), h('td', null, side(x.mine)), h('td', null, side(x.theirs)))),
+          h('tr', null, h('th', null, 'All matches'),
+            h('td', null, side({ games: s.matches, wins: s.wins })), h('td', null, side(t))),
+          h('tr', null, h('th', null, 'K / D / A'),
+            h('td', null, perMatch([s.kills, s.deaths, s.assists].map(v => v / s.matches))), h('td', null, perMatch(t.kda))))),
+      h('p', { class: 'fine' }, 'Matches and win rate per hero. The closest of ' + fmt(t.pool) + ' players with a similar number of ' +
+        t.mainName + ' matches, compared on hero mix, win rates on shared heroes, K/D/A and match count' +
+        (t.elsewhere ? ', preferring someone who plays elsewhere.' : '.')));
   }
 
   const sumlist = h('ul', { class: 'sumlist' });
