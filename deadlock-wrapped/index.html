@@ -110,7 +110,8 @@ select option { color: #111; }
   width: 44px; height: 44px; border-radius: 2px; object-fit: cover; background: var(--ink-2);
 }
 #results .nm { font-weight: 600; font-size: 1.1em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#results .sub { color: var(--muted); font-size: .8em; }
+#results .sub { color: var(--muted); font-size: .8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#results li.sub { padding: 4px 2px; }
 .foot { margin-top: auto; padding-top: 40px; text-align: center; color: #7d705e; font-size: .74em; }
 .foot a { color: inherit; }
 
@@ -240,11 +241,12 @@ select option { color: #111; }
     </div>
     <form id="lookup" autocomplete="off">
       <div class="field">
-        <input id="q" type="text" aria-label="Steam name, profile link or ID" placeholder="Steam name, profile link or ID" required>
+        <input id="q" type="text" aria-label="Steam name, profile link or ID" placeholder="Steam name, profile link or ID" required
+          autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search">
         <select id="year" aria-label="Year"></select>
       </div>
       <button class="btn" type="submit">Unwrap</button>
-      <div class="hint">Works with a Steam display name, a steamcommunity.com profile link, a SteamID64 or a Deadlock account ID.</div>
+      <div class="hint">Works with your Steam display name, your custom URL name, a profile link or a SteamID64.</div>
     </form>
     <div id="msg" role="status" aria-live="polite"></div>
     <ul id="results"></ul>
@@ -326,6 +328,7 @@ async function api(path, params = {}, opts = {}) {
       await sleep(700 * (attempt + 1));
       continue;
     }
+    if (opts.single && !res.ok) throw new ApiError(res.status);
     if (res.status === 429) {
       // match-history still answers with its stored rows when the live refresh is rate limited
       if (opts.bodyOn429) { try { return await res.json(); } catch (err) { /* fall through to retry */ } }
@@ -364,16 +367,34 @@ function parseInput(raw) {
   const bracket = text.match(/^\[?U:1:(\d+)\]?$/i);
   if (bracket) return { accountId: Number(bracket[1]) };
   const vanity = text.match(/steamcommunity\.com\/id\/([^/?#]+)/i);
-  return { query: vanity ? decodeURIComponent(vanity[1]) : text };
+  return vanity ? { query: decodeURIComponent(vanity[1]), isLink: true } : { query: text };
 }
 
+/** Display-name search. Inactive players are included; exact name matches are listed first. */
 async function searchPlayers(query) {
-  const base = { search_query: query, limit: 8 };
-  let found = await api('/players/steam-search', base, { emptyOn404: true });
-  if (!found.length) {
-    found = await api('/players/steam-search', { ...base, min_matches_played_last_30d: 0 }, { emptyOn404: true });
+  const found = await api('/players/steam-search',
+    { search_query: query, limit: 20, min_matches_played_last_30d: 0 }, { emptyOn404: true });
+  const exact = p => (p.personaname || '').trim().toLowerCase() === query.trim().toLowerCase();
+  return [...found.filter(exact), ...found.filter(p => !exact(p))];
+}
+
+/**
+ * Finds the account behind a Steam custom URL name (steamcommunity.com/id/<name>), which the name
+ * search does not cover. Goes through the API's SQL endpoint, which is slow, tightly rate limited and
+ * marked as deprecated, so this is best effort: any failure just means no extra result.
+ */
+async function lookupCustomUrl(name) {
+  const vanity = name.trim().toLowerCase();
+  if (!/^[a-z0-9_-]{2,32}$/.test(vanity)) return null;   // also keeps the query below free of quotes
+  try {
+    const rows = await api('/sql', {
+      query: "SELECT account_id, personaname, profileurl, avatarmedium FROM steam_profiles " +
+        "WHERE lower(profileurl) = 'https://steamcommunity.com/id/" + vanity + "/' LIMIT 1",
+    }, { emptyOn404: true, single: true });
+    return rows[0] || null;
+  } catch (err) {
+    return null;
   }
-  return found;
 }
 
 async function fetchProfiles(ids) {
@@ -1242,6 +1263,7 @@ function setMessage(text) { $('#msg').textContent = text || ''; }
 function reset() {
   if (current) current.deep.stop = true;
   current = null;
+  searchTicket++;
   history.replaceState(null, '', location.pathname);
   document.onkeydown = null;
   window.onresize = null;
@@ -1282,6 +1304,7 @@ async function onLookup(event) {
   event.preventDefault();
   const year = Number($('#year').value);
   const parsed = parseInput($('#q').value);
+  const ticket = ++searchTicket;        // anything still arriving from an earlier search is dropped
   $('#results').replaceChildren();
   setMessage('');
   if (parsed.accountId !== undefined) {
@@ -1293,23 +1316,51 @@ async function onLookup(event) {
     return;
   }
   if (parsed.query.length < 2) { setMessage('Type at least two characters.'); return; }
+  $('#q').blur();                       // puts the phone keyboard away so the results are visible
+  const stale = () => ticket !== searchTicket || !$('#loading').hidden || !$('#story').hidden;
+  const list = $('#results');
+  const row = (p, note) => h('li', { 'data-id': p.account_id },
+    h('button', { type: 'button', onclick: () => run(p.account_id, year, p.personaname) },
+      p.avatarmedium ? h('img', { src: p.avatarmedium, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'ava' }),
+      h('span', { style: 'min-width:0' }, h('div', { class: 'nm' }, p.personaname),
+        h('div', { class: 'sub' }, customUrlOf(p) ? '/id/' + customUrlOf(p) : 'ID ' + p.account_id)),
+      h('span', { class: 'sub' }, note || fmt(p.matches_played_last_30d || 0) + ' recent matches')));
+
   setMessage('Searching…');
+  // the custom URL lookup is slow, so it runs alongside the name search and is slotted in on top
+  const byUrl = lookupCustomUrl(parsed.query);
+  if (parsed.isLink) {
+    const hit = await byUrl;
+    if (stale()) return;
+    if (hit) { run(hit.account_id, year, hit.personaname); return; }
+  }
+  let found = [];
   try {
-    const found = await searchPlayers(parsed.query);
-    if (!found.length) {
-      setMessage('No Deadlock player found by that name. A profile link or SteamID64 always works.');
-      return;
-    }
-    setMessage('');
-    $('#results').replaceChildren(...found.map(p => h('li', null,
-      h('button', { type: 'button', onclick: () => run(p.account_id, year, p.personaname) },
-        p.avatarmedium ? h('img', { src: p.avatarmedium, alt: '', referrerpolicy: 'no-referrer' }) : h('span', { class: 'ava' }),
-        h('span', null, h('div', { class: 'nm' }, p.personaname), h('div', { class: 'sub' }, 'ID ' + p.account_id)),
-        h('span', { class: 'sub' }, fmt(p.matches_played_last_30d || 0) + ' recent matches')))));
+    found = await searchPlayers(parsed.query);
   } catch (err) {
     console.error(err);
-    setMessage('Search is unavailable right now (' + (err.status || 'error') + '). A profile link or SteamID64 still works.');
   }
+  if (stale()) return;
+  const waiting = h('li', { class: 'sub' }, 'Also checking Steam custom URLs…');
+  list.replaceChildren(...found.map(p => row(p)), waiting);
+  setMessage(found.length ? '' : 'Searching…');
+  if (found.length) list.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+
+  const hit = await byUrl;
+  if (stale()) return;
+  waiting.remove();
+  if (hit) {
+    [...list.children].filter(li => li.dataset.id === String(hit.account_id)).forEach(li => li.remove());
+    list.prepend(row(hit, 'custom URL match'));
+    list.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }
+  setMessage(list.children.length ? '' : 'No Deadlock player found by that name. A profile link or SteamID64 always works.');
+}
+
+let searchTicket = 0;
+
+function customUrlOf(profile) {
+  return (profile.profileurl || '').match(/\/id\/([^/]+)/)?.[1] || null;
 }
 
 function init() {

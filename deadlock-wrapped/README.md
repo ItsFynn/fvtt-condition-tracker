@@ -8,6 +8,20 @@ your Deadlock twin, the player most similar to you.
 It is one static file, `index.html`, with no build step. Open it in a browser or host the folder on
 any static host (GitHub Pages works). A result can be linked directly with `?id=<account id>&year=<year>`.
 
+## Hosting
+
+The page needs no server, build or API key: each visitor's browser calls the stats API directly, so any
+free static host works. With GitHub Pages: create a public repository, upload `index.html`, then turn on
+Pages under Settings, Pages, "Deploy from a branch". The site appears at
+`https://<user>.github.io/<repository>/`.
+
+## Finding a player
+
+The search box accepts a Steam display name, a custom URL name (the part after `steamcommunity.com/id/`),
+a profile link, a SteamID64 or an account ID. Display names go through `/v1/players/steam-search`.
+Custom URL names are matched against stored profile URLs through `/v1/sql`, which is slow, limited to two
+requests a minute per visitor and marked as deprecated by the API, so that part is best effort.
+
 ## Data
 
 Everything comes from the community API at [deadlock-api.com](https://deadlock-api.com), called from the
